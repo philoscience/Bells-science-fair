@@ -74,8 +74,11 @@ export async function POST(request: Request) {
       }
     }
     return Response.json({ response: fullText });
-  } catch (error) {
-    console.error("Chat API error:", error);
-    return Response.json({ error: "Something went wrong" }, { status: 500 });
+  } catch (err: any) {
+    console.error("chat route error:", err?.message ?? err, err?.stack);
+    return Response.json(
+      { error: "Something went wrong", detail: err?.message },
+      { status: 500 }
+    );
   }
 }
