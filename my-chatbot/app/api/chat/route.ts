@@ -12,19 +12,28 @@ export async function POST(request: Request) {
       return Response.json({ error: "Invalid JSON" }, { status: 400 });
     }
 
-    if (!body.messages || !Array.isArray(body.messages)) {
+    // Support both old format ({ message }) and new format ({ messages })
+    let messages;
+    const isOldFormat = body.message && typeof body.message === "string";
+    if (isOldFormat) {
+      // Old format: single message
+      messages = [{ role: "user", content: body.message }];
+    } else if (body.messages && Array.isArray(body.messages)) {
+      // New format: messages array
+      messages = body.messages;
+    } else {
       return Response.json({ error: "messages must be an array" }, { status: 400 });
     }
 
-    if (body.messages.length === 0) {
+    if (messages.length === 0) {
       return Response.json({ error: "messages cannot be empty" }, { status: 400 });
     }
 
-    if (body.messages.length > 20) {
+    if (messages.length > 20) {
       return Response.json({ error: "messages cannot exceed 20 items" }, { status: 400 });
     }
 
-    for (const msg of body.messages) {
+    for (const msg of messages) {
       if (!msg.role || (msg.role !== "user" && msg.role !== "assistant")) {
         return Response.json({ error: "role must be 'user' or 'assistant'" }, { status: 400 });
       }
@@ -42,7 +51,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const contents = body.messages.map((msg: { role: string; content: string }) => ({
+    const contents = messages.map((msg: { role: string; content: string }) => ({
       role: msg.role === "assistant" ? "model" : "user",
       parts: [{ text: msg.content }],
     }));
@@ -56,6 +65,18 @@ export async function POST(request: Request) {
       },
     });
 
+    // For old format, return JSON (non-streaming) for backward compatibility
+    if (isOldFormat) {
+      let fullText = "";
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          fullText += chunk.text;
+        }
+      }
+      return Response.json({ response: fullText });
+    }
+
+    // For new format, return streaming response
     const encoder = new TextEncoder();
     const readable = new ReadableStream({
       async start(controller) {
