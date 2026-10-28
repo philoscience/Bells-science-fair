@@ -65,39 +65,15 @@ export async function POST(request: Request) {
       },
     });
 
-    // For old format, return JSON (non-streaming) for backward compatibility
-    if (isOldFormat) {
-      let fullText = "";
-      for await (const chunk of stream) {
-        if (chunk.text) {
-          fullText += chunk.text;
-        }
+    // Return JSON response for both formats
+    // Streaming will be implemented in Step 3 when frontend is updated
+    let fullText = "";
+    for await (const chunk of stream) {
+      if (chunk.text) {
+        fullText += chunk.text;
       }
-      return Response.json({ response: fullText });
     }
-
-    // For new format, return streaming response
-    const encoder = new TextEncoder();
-    const readable = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const chunk of stream) {
-            if (chunk.text) {
-              controller.enqueue(encoder.encode(chunk.text));
-            }
-          }
-          controller.close();
-        } catch (error) {
-          controller.error(error);
-        }
-      },
-    });
-
-    return new Response(readable, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-      },
-    });
+    return Response.json({ response: fullText });
   } catch (error) {
     console.error("Chat API error:", error);
     return Response.json({ error: "Something went wrong" }, { status: 500 });
