@@ -133,7 +133,7 @@ export default function Home() {
             disabled={isLoading || !input.trim()}
             className="px-8 py-4 rounded-full bg-gradient-to-r from-purple-600 to-blue-600 text-white font-semibold hover:from-purple-700 hover:to-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
           >
-            {isLoading ? "..." : "Send"}
+            {isLoading ? "..." : "Send Message"}
           </button>
         </div>
       </form>
