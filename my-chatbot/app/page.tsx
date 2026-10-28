@@ -71,7 +71,7 @@ export default function Home() {
         <div className="max-w-3xl mx-auto space-y-4">
           {messages.length === 0 && (
             <div className="text-center py-20">
-              <div className="text-6xl mb-4">💬</div>
+              <div className="text-6xl mb-4">🤖</div>
               <h2 className="text-2xl font-semibold text-gray-700 dark:text-gray-300 mb-2">
                 Welcome to AI Chatbot
               </h2>
