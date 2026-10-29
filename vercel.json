@@ -1,0 +1,8 @@
+{
+  "builds": [
+    {
+      "src": "my-chatbot/package.json",
+      "use": "@vercel/next"
+    }
+  ]
+}
