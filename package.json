@@ -4,6 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "dev": "cd my-chatbot && npm run dev",
+    "build": "cd my-chatbot && npm run build",
+    "start": "cd my-chatbot && npm run start",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
