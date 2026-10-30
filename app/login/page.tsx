@@ -21,9 +21,23 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      const normalizedEmail = email.trim().toLowerCase();
+
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError) throw userError;
+
+      if (user?.email?.toLowerCase() === normalizedEmail) {
+        setMessage("You're already signed in with this email.");
+        return;
+      }
+
       if (isLogin) {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
+          email: normalizedEmail,
           password,
         });
 
@@ -32,16 +46,22 @@ export default function LoginPage() {
         router.push("/");
         router.refresh();
       } else {
-        // sign up
-       const { data, error } = await supabase.auth.signUp({
-  email,
-  password,
-  options: {
-    emailRedirectTo: `${window.location.origin}/login`,
-  },
-});
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/login`,
+          },
+        });
 
         if (error) throw error;
+
+        if (data.user && data.user.identities?.length === 0) {
+          setMessage(
+            "An account with this email may already exist. Please log in instead."
+          );
+          return;
+        }
 
         if (data.session) {
           router.push("/");
@@ -52,7 +72,9 @@ export default function LoginPage() {
       }
     } catch (error) {
       setMessage(
-        error instanceof Error ? error.message : "Something went wrong."
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again."
       );
     } finally {
       setLoading(false);
@@ -101,7 +123,7 @@ export default function LoginPage() {
             placeholder="At least 6 characters"
           />
         </label>
-{/* forget password section */}
+
         {isLogin && (
           <p className="text-right text-sm">
             <button
@@ -115,7 +137,7 @@ export default function LoginPage() {
         )}
 
         {message && (
-          <p role="status" className="text-sm text-blue-300">
+          <p role="status" aria-live="polite" className="text-sm text-blue-300">
             {message}
           </p>
         )}
