@@ -1,62 +1,87 @@
-﻿import { GoogleGenAI } from "@google/genai";
-import { SYSTEM_PROMPT } from "@/lib/systemPrompt";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+import { createClient } from "@/lib/supabase-server";
+import { GoogleGenAI } from "@google/genai";
+import { SYSTEM_PROMPT } from "@/lib/systemPrompt";
 
 export async function POST(request: Request) {
   try {
+    // Check Supabase authentication
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // Read request body
     let body;
+
     try {
       body = await request.json();
     } catch {
       return Response.json({ error: "Invalid JSON" }, { status: 400 });
     }
 
-    // Support both old format ({ message }) and new format ({ messages })
+    // Support both message formats
     let messages;
-    const isOldFormat = body.message && typeof body.message === "string";
-    if (isOldFormat) {
-      // Old format: single message
+
+    if (typeof body.message === "string") {
       messages = [{ role: "user", content: body.message }];
-    } else if (body.messages && Array.isArray(body.messages)) {
-      // New format: messages array
+    } else if (Array.isArray(body.messages)) {
       messages = body.messages;
     } else {
-      return Response.json({ error: "messages must be an array" }, { status: 400 });
+      return Response.json(
+        { error: "A message or messages array is required" },
+        { status: 400 }
+      );
     }
 
-    if (messages.length === 0) {
-      return Response.json({ error: "messages cannot be empty" }, { status: 400 });
-    }
-
-    if (messages.length > 20) {
-      return Response.json({ error: "messages cannot exceed 20 items" }, { status: 400 });
+    if (messages.length === 0 || messages.length > 20) {
+      return Response.json(
+        { error: "Messages must contain between 1 and 20 items" },
+        { status: 400 }
+      );
     }
 
     for (const msg of messages) {
-      if (!msg.role || (msg.role !== "user" && msg.role !== "assistant")) {
-        return Response.json({ error: "role must be 'user' or 'assistant'" }, { status: 400 });
-      }
-
-      if (typeof msg.content !== "string") {
-        return Response.json({ error: "content must be a string" }, { status: 400 });
-      }
-
-      if (msg.content.length === 0) {
-        return Response.json({ error: "content cannot be empty" }, { status: 400 });
-      }
-
-      if (msg.content.length > 4000) {
-        return Response.json({ error: "content cannot exceed 4000 characters" }, { status: 400 });
+      if (
+        !msg ||
+        !["user", "assistant"].includes(msg.role) ||
+        typeof msg.content !== "string" ||
+        msg.content.trim().length === 0 ||
+        msg.content.length > 4000
+      ) {
+        return Response.json(
+          { error: "Invalid message format" },
+          { status: 400 }
+        );
       }
     }
 
-    const contents = messages.map((msg: { role: string; content: string }) => ({
-      role: msg.role === "assistant" ? "model" : "user",
-      parts: [{ text: msg.content }],
-    }));
+    // Check Gemini API key
+    const apiKey = process.env.GEMINI_API_KEY;
 
-    const stream = await ai.models.generateContentStream({
+    if (!apiKey) {
+      return Response.json(
+        { error: "API key not configured" },
+        { status: 500 }
+      );
+    }
+
+    // Connect to Gemini
+    const ai = new GoogleGenAI({ apiKey });
+
+    const contents = messages.map(
+      (msg: { role: string; content: string }) => ({
+        role: msg.role === "assistant" ? "model" : "user",
+        parts: [{ text: msg.content }],
+      })
+    );
+
+    const response = await ai.models.generateContent({
       model: process.env.GEMINI_MODEL || "gemini-3.5-flash",
       contents,
       config: {
@@ -65,19 +90,13 @@ export async function POST(request: Request) {
       },
     });
 
-    // Return JSON response for both formats
-    // Streaming will be implemented in Step 3 when frontend is updated
-    let fullText = "";
-    for await (const chunk of stream) {
-      if (chunk.text) {
-        fullText += chunk.text;
-      }
-    }
-    return Response.json({ response: fullText });
-  } catch (err: any) {
-    console.error("chat route error:", err?.message ?? err, err?.stack);
+    return Response.json({ response: response.text });
+
+  } catch (error) {
+    console.error("Chat API error:", error);
+
     return Response.json(
-      { error: "Something went wrong", detail: err?.message },
+      { error: "Failed to process message" },
       { status: 500 }
     );
   }
