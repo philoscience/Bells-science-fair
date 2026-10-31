@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase";
 
@@ -21,19 +21,21 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const normalizedEmail = email.trim().toLowerCase();
+     const normalizedEmail = email.trim().toLowerCase();
 
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+const {
+  data: { session },
+  error: sessionError,
+} = await supabase.auth.getSession();
 
-      if (userError) throw userError;
+if (sessionError) throw sessionError;
 
-      if (user?.email?.toLowerCase() === normalizedEmail) {
-        setMessage("You're already signed in with this email.");
-        return;
-      }
+const user = session?.user;
+
+if (user?.email?.toLowerCase() === normalizedEmail) {
+  setMessage("You're already signed in with this email.");
+  return;
+}
 
       if (isLogin) {
         const { error } = await supabase.auth.signInWithPassword({
@@ -50,7 +52,7 @@ export default function LoginPage() {
           email: normalizedEmail,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/login`,
+           emailRedirectTo: `${window.location.origin}/auth/callback`,
           },
         });
 
@@ -80,6 +82,18 @@ export default function LoginPage() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+  const params = new URLSearchParams(window.location.search);
+
+  if (params.get("verified") === "true") {
+    setIsLogin(true);
+    setMessage("Email verified successfully! You can now log in.");
+  } else if (params.get("error") === "verification_failed") {
+    setIsLogin(true);
+    setMessage("Email verification failed. Please request a new link.");
+  }
+}, []);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-950 px-4 text-white">
