@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { User } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase";
 import {
   ArrowUp,
   CalendarDays,
@@ -20,8 +20,9 @@ import {
   Sun,
   Trash2,
   X,
+  type LucideIcon,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase";
+
 
 interface Message {
   id?: string;
@@ -37,7 +38,15 @@ interface Conversation {
   updated_at: string;
 }
 
-const suggestions = [
+
+interface Suggestion {
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  prompt: string;
+}
+
+const suggestions: Suggestion[] = [
   {
     title: "Explain a topic",
     description: "in simple terms",
@@ -67,22 +76,21 @@ const suggestions = [
 export default function Home() {
   const supabase = createClient();
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
-  const [darkMode, setDarkMode] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [showAllChats, setShowAllChats] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [darkMode, setDarkMode] = useState<boolean>(false);
+  const [showAllChats, setShowAllChats] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     checkUser();
-    setDarkMode(localStorage.getItem("spike-theme") === "dark");
   }, []);
 
   useEffect(() => {
@@ -90,17 +98,6 @@ export default function Home() {
       loadConversations();
     }
   }, [user]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, sending]);
-
-  function toggleDarkMode() {
-    setDarkMode((value) => {
-      localStorage.setItem("spike-theme", value ? "light" : "dark");
-      return !value;
-    });
-  }
 
   async function checkUser() {
     const { data: { user } } = await supabase.auth.getUser();
@@ -125,7 +122,6 @@ export default function Home() {
   }
 
   async function loadConversationMessages(conversationId: string) {
-    setSidebarOpen(false);
     try {
       const response = await fetch(`/api/conversations/${conversationId}/messages`);
       const data = await response.json();
@@ -139,8 +135,6 @@ export default function Home() {
   }
 
   async function createNewConversation() {
-    setSidebarOpen(false);
-    setInput("");
     try {
       const response = await fetch("/api/conversations", {
         method: "POST",
@@ -149,7 +143,7 @@ export default function Home() {
       });
       const data = await response.json();
       if (response.ok) {
-        setConversations((prev) => [data.conversation, ...prev]);
+        setConversations([data.conversation, ...conversations]);
         setCurrentConversationId(data.conversation.id);
         setMessages([]);
       }
@@ -164,7 +158,7 @@ export default function Home() {
         method: "DELETE",
       });
       if (response.ok) {
-        setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+        setConversations(conversations.filter(c => c.id !== conversationId));
         if (currentConversationId === conversationId) {
           setCurrentConversationId(null);
           setMessages([]);
@@ -188,7 +182,7 @@ export default function Home() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: JSON.stringify({ 
           message: userMessage,
           conversationId: currentConversationId,
         }),
@@ -218,6 +212,10 @@ export default function Home() {
     await supabase.auth.signOut();
     router.push("/login");
   }
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, sending]);
 
   const pageColors = darkMode
     ? "bg-[#0B1117] text-[#F8FAFC]"
@@ -289,7 +287,10 @@ export default function Home() {
 
         <button
           type="button"
-          onClick={createNewConversation}
+          onClick={() => {
+            setSidebarOpen(false);
+            createNewConversation();
+          }}
           className="flex h-[43px] w-full shrink-0 items-center gap-[10px] rounded-[12px] bg-[#0F766E] px-[13px] text-[12px] font-semibold text-white transition-colors hover:bg-[#115E59]"
         >
           <Plus size={17} strokeWidth={1.7} />
@@ -319,7 +320,10 @@ export default function Home() {
               >
                 <button
                   type="button"
-                  onClick={() => loadConversationMessages(conv.id)}
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    loadConversationMessages(conv.id);
+                  }}
                   className="flex min-w-0 flex-1 flex-col items-start px-[11px] py-[6px] text-left"
                 >
                   <span className="w-full truncate text-[10px]">{conv.title}</span>
@@ -383,7 +387,7 @@ export default function Home() {
 
           <button
             type="button"
-            onClick={toggleDarkMode}
+            onClick={() => setDarkMode((value) => !value)}
             aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
             className={`ml-auto flex h-9 w-9 items-center justify-center rounded-full border transition ${
               darkMode
@@ -444,7 +448,7 @@ export default function Home() {
                   How can I help today?
                 </h1>
                 <div className="grid grid-cols-1 gap-[10px] sm:grid-cols-2">
-                  {suggestions.map(({ title, description, icon: Icon, prompt: suggestion }) => (
+                  {suggestions.map(({ title, description, icon: Icon, prompt: suggestion }: Suggestion) => (
                     <button
                       type="button"
                       key={title}
@@ -552,7 +556,7 @@ export default function Home() {
                 role="switch"
                 aria-checked={darkMode}
                 aria-label="Dark mode"
-                onClick={toggleDarkMode}
+                onClick={() => setDarkMode((value) => !value)}
                 className={`flex h-6 w-11 items-center rounded-full p-1 transition-colors ${
                   darkMode ? "bg-[#0F766E]" : "bg-[#D0D5DD]"
                 }`}
