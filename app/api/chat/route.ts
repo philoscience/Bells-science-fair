@@ -3,8 +3,6 @@ import { createClient } from "@/lib/supabase-server";
 import { GoogleGenAI } from "@google/genai";
 import { SYSTEM_PROMPT } from "@/lib/systemPrompt";
 
-const SLIDING_WINDOW_SIZE = 30;
-
 export async function POST(request: Request) {
   try {
     // Check Supabase authentication
@@ -28,7 +26,7 @@ export async function POST(request: Request) {
     }
 
     const message = body?.message;
-    const conversationId = body?.conversationId;
+    const history = body?.history;
 
     if (
       typeof message !== "string" ||
@@ -38,12 +36,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "Invalid message" }, { status: 400 });
     }
 
-    if (
-      conversationId !== undefined &&
-      conversationId !== null &&
-      typeof conversationId !== "string"
-    ) {
-      return Response.json({ error: "Invalid conversation ID" }, { status: 400 });
+    if (history && !Array.isArray(history)) {
+      return Response.json({ error: "Invalid history format" }, { status: 400 });
     }
 
     // Check Gemini API key
@@ -56,64 +50,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Create or verify conversation ownership
-    let finalConversationId = conversationId;
-
-    if (!finalConversationId) {
-      const { data: newConversation, error: convError } = await supabase
-        .from("conversations")
-        .insert({
-          user_id: user.id,
-          title: message.slice(0, 50),
-        })
-        .select("id")
-        .single();
-
-      if (convError || !newConversation) {
-        console.error("Error creating conversation:", convError);
-        return Response.json(
-          { error: "Failed to create conversation" },
-          { status: 500 }
-        );
-      }
-
-      finalConversationId = newConversation.id;
-    } else {
-      const { data: existingConversation, error: convError } = await supabase
-        .from("conversations")
-        .select("id")
-        .eq("id", finalConversationId)
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (convError || !existingConversation) {
-        return Response.json(
-          { error: "Conversation not found" },
-          { status: 404 }
-        );
-      }
-    }
-
-    // Load the latest 30 messages belonging to this user
-    const { data: historyMessages, error: historyError } = await supabase
-      .from("messages")
-      .select("role, content")
-      .eq("conversation_id", finalConversationId)
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(SLIDING_WINDOW_SIZE);
-
-    if (historyError) {
-      console.error("Error loading conversation history:", historyError);
-      return Response.json(
-        { error: "Failed to load conversation history" },
-        { status: 500 }
-      );
-    }
+    // Load message history from request body
+    const historyMessages = body?.history || [];
 
     // Restore chronological order for Gemini
-    const chatHistory = (historyMessages || [])
-      .reverse()
+    const chatHistory = historyMessages
       .map((msg: { role: string; content: string }) => ({
         role: msg.role === "user" ? "user" as const : "model" as const,
         parts: [{ text: msg.content }],
@@ -141,52 +82,8 @@ export async function POST(request: Request) {
       );
     }
 
-    // Save the user's message
-    const { error: userMsgError } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: finalConversationId,
-        user_id: user.id,
-        role: "user",
-        content: message,
-      });
-
-    if (userMsgError) {
-      console.error("Error saving user message:", userMsgError);
-      return Response.json(
-        { error: "Failed to save message" },
-        { status: 500 }
-      );
-    }
-
-    // Save Gemini's response
-    const { error: assistantMsgError } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: finalConversationId,
-        user_id: user.id,
-        role: "assistant",
-        content: responseText,
-      });
-
-    if (assistantMsgError) {
-      console.error("Error saving assistant message:", assistantMsgError);
-      return Response.json(
-        { error: "Failed to save assistant response" },
-        { status: 500 }
-      );
-    }
-
-    // Update conversation activity
-    await supabase
-      .from("conversations")
-      .update({ updated_at: new Date().toISOString() })
-      .eq("id", finalConversationId)
-      .eq("user_id", user.id);
-
     return Response.json({
       response: responseText,
-      conversationId: finalConversationId,
     });
   } catch (error) {
     console.error("Chat API error:", error);

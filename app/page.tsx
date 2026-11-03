@@ -36,6 +36,7 @@ interface Conversation {
   title: string;
   created_at: string;
   updated_at: string;
+  messages: Message[];
 }
 
 
@@ -99,6 +100,12 @@ export default function Home() {
     }
   }, [user]);
 
+  useEffect(() => {
+    if (conversations.length > 0) {
+      localStorage.setItem("spike_conversations", JSON.stringify(conversations));
+    }
+  }, [conversations]);
+
   async function checkUser() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
@@ -109,63 +116,43 @@ export default function Home() {
     setLoading(false);
   }
 
-  async function loadConversations() {
+  function loadConversations() {
     try {
-      const response = await fetch("/api/conversations");
-      const data = await response.json();
-      if (response.ok) {
-        setConversations(data.conversations || []);
+      const stored = localStorage.getItem("spike_conversations");
+      if (stored) {
+        setConversations(JSON.parse(stored));
       }
     } catch (error) {
       console.error("Failed to load conversations:", error);
     }
   }
 
-  async function loadConversationMessages(conversationId: string) {
-    try {
-      const response = await fetch(`/api/conversations/${conversationId}/messages`);
-      const data = await response.json();
-      if (response.ok) {
-        setMessages(data.messages || []);
-        setCurrentConversationId(conversationId);
-      }
-    } catch (error) {
-      console.error("Failed to load messages:", error);
+  function loadConversationMessages(conversationId: string) {
+    const conversation = conversations.find(c => c.id === conversationId);
+    if (conversation) {
+      setMessages([...(conversation.messages || [])]);
+      setCurrentConversationId(conversationId);
     }
   }
 
-  async function createNewConversation() {
-    try {
-      const response = await fetch("/api/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "New Conversation" }),
-      });
-      const data = await response.json();
-      if (response.ok) {
-        setConversations([data.conversation, ...conversations]);
-        setCurrentConversationId(data.conversation.id);
-        setMessages([]);
-      }
-    } catch (error) {
-      console.error("Failed to create conversation:", error);
-    }
+  function createNewConversation() {
+    const newConversation: Conversation = {
+      id: Date.now().toString(),
+      title: "New Conversation",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      messages: [],
+    };
+    setConversations([newConversation, ...conversations]);
+    setCurrentConversationId(newConversation.id);
+    setMessages([]);
   }
 
-  async function deleteConversation(conversationId: string) {
-    try {
-      const response = await fetch(`/api/conversations/${conversationId}`, {
-        method: "DELETE",
-      });
-      if (response.ok) {
-        setConversations(conversations.filter(c => c.id !== conversationId));
-        if (currentConversationId === conversationId) {
-          setCurrentConversationId(null);
-          setMessages([]);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to delete conversation:", error);
+  function deleteConversation(conversationId: string) {
+    setConversations(conversations.filter(c => c.id !== conversationId));
+    if (currentConversationId === conversationId) {
+      setCurrentConversationId(null);
+      setMessages([]);
     }
   }
 
@@ -178,26 +165,48 @@ export default function Home() {
     setSending(true);
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
 
+    // Create a new conversation if none exists
+    let conversationId = currentConversationId;
+    if (!conversationId) {
+      const newConversation: Conversation = {
+        id: Date.now().toString(),
+        title: userMessage.slice(0, 50),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        messages: [{ role: "user", content: userMessage }],
+      };
+      setConversations([newConversation, ...conversations]);
+      setCurrentConversationId(newConversation.id);
+      conversationId = newConversation.id;
+    }
+
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           message: userMessage,
-          conversationId: currentConversationId,
+          history: messages,
         }),
       });
 
       const data = await response.json();
 
       if (response.ok) {
-        setMessages((prev) => [...prev, { role: "assistant", content: data.response }]);
-        if (data.conversationId && data.conversationId !== currentConversationId) {
-          setCurrentConversationId(data.conversationId);
-          await loadConversations();
-        } else if (currentConversationId) {
-          await loadConversations();
-        }
+        const assistantMessage = { role: "assistant" as const, content: data.response };
+        setMessages((prev) => [...prev, assistantMessage]);
+
+        // Update conversation in localStorage
+        setConversations(prev => prev.map(conv => {
+          if (conv.id === conversationId) {
+            return {
+              ...conv,
+              updated_at: new Date().toISOString(),
+              messages: [...conv.messages, { role: "user", content: userMessage }, assistantMessage],
+            };
+          }
+          return conv;
+        }));
       } else {
         setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${data.error}` }]);
       }
