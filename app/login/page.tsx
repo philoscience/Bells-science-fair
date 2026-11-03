@@ -341,6 +341,23 @@ const Login = () => {
             </a>
             .
           </p>
+
+          {/* Signup Link */}
+          <p
+            className={`mt-4 text-center text-sm ${
+              darkMode ? "text-[#98A2B3]" : "text-[#667085]"
+            }`}
+          >
+            Don't have an account?{" "}
+            <a
+              href="/signup"
+              className={`font-medium hover:text-[#0F766E] ${
+                darkMode ? "text-white" : "text-[#101828]"
+              }`}
+            >
+              Sign up
+            </a>
+          </p>
         </div>
       </section>
     </main>
